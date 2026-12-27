@@ -157,13 +157,13 @@ section{position:relative;overflow:hidden}
 .programme{padding:56px 20px 60px;text-align:center}
 .prog-invoke{display:flex;justify-content:center;gap:10px 16px;flex-wrap:wrap;color:var(--deep2);font-size:15px;line-height:1.85}
 .shloka{margin:18px auto 0;max-width:500px;font-style:italic;font-size:16.5px;line-height:1.95;color:#5c4f35}
-.events{display:grid;grid-template-columns:1fr 1fr;gap:20px 14px;padding-top:36px;max-width:560px;margin:0 auto}
+.events{display:grid;grid-template-columns:1fr;gap:30px;padding-top:36px;max-width:410px;margin:0 auto}
 .event{background:linear-gradient(180deg,var(--cream),#fbf1da);border:1.5px solid rgba(176,138,60,.75);
-  border-radius:110px 110px 16px 16px;padding:12px 10px 20px;box-shadow:0 16px 32px rgba(62,53,36,.16);min-width:0}
-.event .ph{border-radius:96px 96px 10px 10px;overflow:hidden;border:1px solid rgba(176,138,60,.55)}
-.event .ph img{width:100%;aspect-ratio:1/1.06;object-fit:cover;object-position:center 20%}
-.event h3{margin-top:15px;font-size:18.5px;color:var(--deep);line-height:1.4}
-.event .when{margin-top:6px;font-size:14.5px;line-height:1.7;color:#5c4f35}
+  border-radius:150px 150px 18px 18px;padding:14px 14px 26px;box-shadow:0 16px 32px rgba(62,53,36,.16);min-width:0;width:100%}
+.event .ph{border-radius:136px 136px 12px 12px;overflow:hidden;border:1px solid rgba(176,138,60,.55)}
+.event .ph img{width:100%;aspect-ratio:1/1;object-fit:cover;object-position:center 20%}
+.event h3{margin-top:18px;font-size:22px;color:var(--deep);line-height:1.4}
+.event .when{margin-top:7px;font-size:16.5px;line-height:1.75;color:#5c4f35}
 .event.main-ev{background:linear-gradient(180deg,#1d4f39,var(--deep));border-color:var(--gold2)}
 .event.main-ev h3{color:#fff}
 .event.main-ev .when{color:#e8dcbc}
@@ -265,7 +265,7 @@ section{position:relative;overflow:hidden}
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="heartClip" clipPathUnits="objectBoundingBox"><path d="M0.5 0.97 C0.1875 0.698 0.025 0.498 0.025 0.306 C0.025 0.133 0.144 0.027 0.2875 0.027 C0.394 0.027 0.469 0.093 0.5 0.173 C0.531 0.093 0.606 0.027 0.7125 0.027 C0.856 0.027 0.975 0.133 0.975 0.306 C0.975 0.498 0.8125 0.698 0.5 0.97 Z"/></clipPath></defs></svg>
 <canvas id="petals" aria-hidden="true"></canvas>
-<audio id="song" src="audio/song.mp3" loop preload="none"></audio>
+<audio id="song" src="audio/song.mp3" type="audio/mpeg" loop preload="auto" playsinline></audio>
 
 <!-- ===== COVER ===== -->
 <div id="cover" role="button" aria-label="निमंत्रण खोलें" tabindex="0">
@@ -583,37 +583,66 @@ section{position:relative;overflow:hidden}
     musicLabel.textContent=playing?'संगीत बन्द':'संगीत चालू';
     musicBtn.setAttribute('aria-pressed',playing?'true':'false');
   }
+  /* wantMusic: visitor expects music (after opening, until they switch it off).
+     everPlayed: once playback has truly started, a later pause (leaving the
+     page, or the toggle) is never auto-resumed by stray taps. */
+  var wantMusic=false, everPlayed=false;
   function playSong(){
+    wantMusic=true;
     try{
+      song.muted=false;
+      if(song.volume===0)song.volume=1;
+      /* play() must be called synchronously inside the tap handler for iOS Safari */
       var p=song.play();
-      if(p&&p.then){p.then(function(){setMusicUI(true);}).catch(function(){setMusicUI(false);});}
-      else{setMusicUI(true);}
-    }catch(e){setMusicUI(false);}
+      if(p&&p.then){
+        p.then(function(){everPlayed=true;setMusicUI(true);})
+         .catch(function(){setMusicUI(false);armRetry();});
+      }else{everPlayed=true;setMusicUI(true);}
+    }catch(e){setMusicUI(false);armRetry();}
   }
   function pauseSong(){ try{song.pause();}catch(e){} setMusicUI(false); }
+  /* If the first play() was rejected (autoplay policy, slow network), retry on
+     the visitor's next tap anywhere — but only until playback first succeeds. */
+  var retryArmed=false;
+  function armRetry(){
+    if(retryArmed||everPlayed)return;
+    retryArmed=true;
+    var retry=function(e){
+      if(everPlayed||!wantMusic){cleanup();return;}
+      if(e&&e.target&&musicBtn.contains(e.target))return; /* toggle handles itself */
+      cleanup();
+      if(song.error){try{song.load();}catch(err){}}
+      playSong();
+    };
+    var cleanup=function(){
+      retryArmed=false;
+      document.removeEventListener('pointerdown',retry,true);
+      document.removeEventListener('touchend',retry,true);
+      document.removeEventListener('click',retry,true);
+    };
+    document.addEventListener('pointerdown',retry,true);
+    document.addEventListener('touchend',retry,true);
+    document.addEventListener('click',retry,true);
+  }
+  song.addEventListener('playing',function(){everPlayed=true;setMusicUI(true);});
+  song.addEventListener('error',function(){setMusicUI(false);armRetry();},true);
 
   function openInvite(){
     if(opened)return; opened=true;
+    playSong(); /* first, synchronously inside the tap — iOS gesture rule */
     cover.classList.add('open');
     document.body.classList.remove('locked');
-    playSong();
     burstPetals();
     setTimeout(function(){cover.style.display='none';},1450);
     revealCheck();
   }
   cover.addEventListener('click',openInvite);
+  cover.addEventListener('touchend',function(e){e.preventDefault();openInvite();},{passive:false});
   cover.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();openInvite();}});
-  /* fallback opener if anything above fails */
-  setTimeout(function(){
-    if(!opened){
-      cover.addEventListener('touchend',openInvite,{once:true});
-      var b=cover.querySelector('.open-btn');
-      if(b)b.addEventListener('click',openInvite);
-    }
-  },600);
 
   musicBtn.addEventListener('click',function(){
-    if(song.paused){playSong();}else{pauseSong();}
+    if(song.paused){playSong();}
+    else{wantMusic=false;pauseSong();}
   });
   /* music pauses when visitor leaves page/tab/app; no auto-resume */
   document.addEventListener('visibilitychange',function(){ if(document.hidden)pauseSong(); });
